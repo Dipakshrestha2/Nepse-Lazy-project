@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEPSE Stock Calculator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .card {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        .input-field {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            margin-top: 4px;
+        }
+
+        .result-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #f3f4f6;
+        }
+
+        .profit-text {
+            color: #059669;
+            font-weight: bold;
+        }
+
+        .loss-text {
+            color: #dc2626;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body class="bg-gray-50 min-h-screen p-4 md:p-8">
+    <div class="max-w-4xl mx-auto">
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl font-bold text-gray-800">NEPSE Transaction Calculator</h1>
+            <p class="text-gray-500">Automated Buy/Sell Calculations with Tiered Broker Fees</p>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <!-- INPUT SECTION -->
+            <section class="card p-6">
+                <h2 class="text-xl font-semibold mb-4 border-b pb-2">Trade Details</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="text-sm text-gray-600">Number of Shares</label>
+                        <input type="number" id="qty" value="100" class="input-field" oninput="calculate()">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-sm text-gray-600">Buying Price (NPR)</label>
+                            <input type="number" id="buyPrice" value="500" class="input-field" oninput="calculate()">
+                        </div>
+                        <div>
+                            <label class="text-sm text-gray-600">Selling Price (NPR)</label>
+                            <input type="number" id="sellPrice" value="650" class="input-field" oninput="calculate()">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-sm text-gray-600">Holding Period</label>
+                        <select id="holding" class="input-field" onchange="calculate()">
+                            <option value="0.075">Individual (< 365 Days) - 7.5%</option>
+                            <option value="0.05">Individual (> 365 Days) - 5.0%</option>
+                        </select>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SUMMARY SECTION -->
+            <section class="card p-6 bg-slate-800 text-white">
+                <h2 class="text-xl font-semibold mb-4 border-b border-slate-700 pb-2">Final Summary</h2>
+                <div class="space-y-4 mt-6">
+                    <div class="flex justify-between items-center">
+                        <span>Final Profit/Loss</span>
+                        <span id="finalProfit" class="text-2xl text-green-400">NPR 0.00</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span>Cash to Receive</span>
+                        <span id="finalCash" class="text-xl">NPR 0.00</span>
+                    </div>
+                    <div class="flex justify-between items-center text-sm text-slate-400">
+                        <span>Total Investment (WACC)</span>
+                        <span id="totalInvestment">NPR 0.00</span>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- BREAKDOWN TABLE -->
+        <section class="card p-6 mt-8">
+            <h2 class="text-xl font-semibold mb-4">Detailed Breakdown</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-12">
+                <div>
+                    <h3 class="font-medium text-blue-600 mb-2 uppercase text-xs tracking-wider">Step 1: Purchase</h3>
+                    <div class="result-row"><span>Share Amount</span><span id="buyAmt">0.00</span></div>
+                    <div class="result-row"><span>Broker Commission</span><span id="buyBroker">0.00</span></div>
+                    <div class="result-row"><span>SEBON Fee (0.015%)</span><span id="buySebon">0.00</span></div>
+                    <div class="result-row font-bold"><span>Total Buy Cost</span><span id="buyTotal">0.00</span></div>
+                </div>
+                <div>
+                    <h3 class="font-medium text-orange-600 mb-2 uppercase text-xs tracking-wider">Step 2: Sale</h3>
+                    <div class="result-row"><span>Sell Amount</span><span id="sellAmt">0.00</span></div>
+                    <div class="result-row"><span>Broker Commission</span><span id="sellBroker">0.00</span></div>
+                    <div class="result-row"><span>SEBON Fee (0.015%)</span><span id="sellSebon">0.00</span></div>
+                    <div class="result-row font-bold"><span>Capital Gain Tax</span><span id="cgtAmt">0.00</span></div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        function getBrokerFee(amount) {
+            if (amount <= 50000) return Math.max(10, amount * 0.004);
+            if (amount <= 500000) return amount * 0.0037;
+            if (amount <= 2000000) return amount * 0.0034;
+            if (amount <= 10000000) return amount * 0.003;
+            return amount * 0.0027;
+        }
+
+        function calculate() {
+            const qty = parseFloat(document.getElementById('qty').value) || 0;
+            const bPrice = parseFloat(document.getElementById('buyPrice').value) || 0;
+            const sPrice = parseFloat(document.getElementById('sellPrice').value) || 0;
+            const cgtRate = parseFloat(document.getElementById('holding').value);
+
+            // Buy Logic
+            const rawBuy = qty * bPrice;
+            const bBroker = getBrokerFee(rawBuy);
+            const bSebon = rawBuy * 0.00015;
+            const bTotal = rawBuy + bBroker + bSebon + 25;
+
+            // Sell Logic
+            const rawSell = qty * sPrice;
+            const sBroker = getBrokerFee(rawSell);
+            const sSebon = rawSell * 0.00015;
+            const netBeforeTax = rawSell - sBroker - sSebon;
+
+            // Tax & Profit
+            const gain = netBeforeTax - bTotal;
+            const cgt = gain > 0 ? gain * cgtRate : 0;
+            const finalProfit = gain - cgt;
+            const finalCash = netBeforeTax - cgt;
+
+            // Update UI
+            document.getElementById('buyAmt').innerText = rawBuy.toLocaleString();
+            document.getElementById('buyBroker').innerText = bBroker.toFixed(2);
+            document.getElementById('buySebon').innerText = bSebon.toFixed(2);
+            document.getElementById('buyTotal').innerText = bTotal.toLocaleString();
+
+            document.getElementById('sellAmt').innerText = rawSell.toLocaleString();
+            document.getElementById('sellBroker').innerText = sBroker.toFixed(2);
+            document.getElementById('sellSebon').innerText = sSebon.toFixed(2);
+            document.getElementById('cgtAmt').innerText = cgt.toFixed(2);
+
+            document.getElementById('finalProfit').innerText = "NPR " + finalProfit.toLocaleString(undefined, { minimumFractionDigits: 2 });
+            document.getElementById('finalProfit').className = finalProfit >= 0 ? "text-2xl text-green-400" : "text-2xl text-red-400";
+            document.getElementById('finalCash').innerText = "NPR " + finalCash.toLocaleString(undefined, { minimumFractionDigits: 2 });
+            document.getElementById('totalInvestment').innerText = "NPR " + bTotal.toLocaleString();
+        }
+
+        calculate();
+    </script>
+</body>
+
+</html>
